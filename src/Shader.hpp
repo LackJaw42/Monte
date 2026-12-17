@@ -16,10 +16,26 @@ public:
     Shader& operator=(const Shader&) = delete;
 
     void use() const;
-    void setInt(const char* name, int value) const;
-    void setFloat(const char* name, float value) const;
-    void setMat4(const char* name, const glm::mat4& value) const;
-    void setVec3(const char* name, const glm::vec3& value) const;
+
+    void setUniform(GLint location, int value) const;
+    void setUniform(GLint location, float value) const;
+    void setUniform(GLint location, const glm::vec3& value) const;
+    void setUniform(GLint location, const glm::mat4& value) const;
+
+    void setUniform(const char* name, int value) const;
+    void setUniform(const char* name, float value) const;
+    void setUniform(const char* name, const glm::vec3& value) const;
+    void setUniform(const char* name, const glm::mat4& value) const;
+
+    // Keep existing callers working while they migrate to setUniform.
+    void setInt(GLint location, int value) const { setUniform(location, value); }
+    void setInt(const char* name, int value) const { setUniform(name, value); }
+    void setFloat(GLint location, float value) const { setUniform(location, value); }
+    void setFloat(const char* name, float value) const { setUniform(name, value); }
+    void setVec3(GLint location, const glm::vec3& value) const { setUniform(location, value); }
+    void setVec3(const char* name, const glm::vec3& value) const { setUniform(name, value); }
+    void setMat4(GLint location, const glm::mat4& value) const { setUniform(location, value); }
+    void setMat4(const char* name, const glm::mat4& value) const { setUniform(name, value); }
 
 private:
     static void attachShader(GLuint program, GLenum type, const char* path);
@@ -82,19 +98,34 @@ inline void Shader::use() const {
     glUseProgram(program_);
 }
 
-inline void Shader::setMat4(const char* name, const glm::mat4& value) const {
-    glProgramUniformMatrix4fv(program_, glGetUniformLocation(program_, name),
-                              1, GL_FALSE, glm::value_ptr(value));
+inline void Shader::setUniform(GLint location, int value) const {
+    glProgramUniform1i(program_, location, value);
 }
 
-inline void Shader::setVec3(const char* name, const glm::vec3& value) const {
-    glProgramUniform3fv(program_, glGetUniformLocation(program_, name), 1, glm::value_ptr(value));
+inline void Shader::setUniform(GLint location, float value) const {
+    glProgramUniform1f(program_, location, value);
 }
 
-inline void Shader::setInt(const char* name, int value) const {
-    glProgramUniform1i(program_, glGetUniformLocation(program_, name), value);
+inline void Shader::setUniform(GLint location, const glm::vec3& value) const {
+    glProgramUniform3fv(program_, location, 1, glm::value_ptr(value));
 }
 
-inline void Shader::setFloat(const char* name, float value) const {
-    glProgramUniform1f(program_, glGetUniformLocation(program_, name), value);
+inline void Shader::setUniform(GLint location, const glm::mat4& value) const {
+    glProgramUniformMatrix4fv(program_, location, 1, GL_FALSE, glm::value_ptr(value));
+}
+
+inline void Shader::setUniform(const char* name, int value) const {
+    setUniform(glGetUniformLocation(program_, name), value);
+}
+
+inline void Shader::setUniform(const char* name, float value) const {
+    setUniform(glGetUniformLocation(program_, name), value);
+}
+
+inline void Shader::setUniform(const char* name, const glm::vec3& value) const {
+    setUniform(glGetUniformLocation(program_, name), value);
+}
+
+inline void Shader::setUniform(const char* name, const glm::mat4& value) const {
+    setUniform(glGetUniformLocation(program_, name), value);
 }

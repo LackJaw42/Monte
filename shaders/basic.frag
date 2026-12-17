@@ -20,11 +20,12 @@ struct Light {
 
 layout(binding = 0) uniform sampler2D diffuseMap;
 layout(binding = 1) uniform sampler2D specularMap;
-uniform float shininess;
-uniform float specularStrength;
-uniform Light lights[MAX_LIGHTS];
-uniform int lightCount;
-uniform vec3 cameraPosition;
+
+layout (location = 3) uniform float shininess;
+layout (location = 4) uniform float specularStrength;
+layout (location = 5) uniform int lightCount;
+layout (location = 6) uniform vec3 cameraPosition;
+layout (location = 7) uniform Light lights[MAX_LIGHTS];
 
 out vec4 fragColor;
 

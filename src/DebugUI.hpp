@@ -1,7 +1,9 @@
 #pragma once
 
+#include "CubeGrid.hpp"
 #include "Light.hpp"
 #include "Material.hpp"
+#include "SceneObject.hpp"
 
 #include <glad/gl.h>
 #include <vector>
@@ -20,7 +22,9 @@ public:
     DebugUI(const DebugUI&) = delete;
     DebugUI& operator=(const DebugUI&) = delete;
 
-    bool beginFrame(std::vector<Light>& lights, Material& material); // Returns true when lights changed.
+    // Returns true when lights changed.
+    bool beginFrame(std::vector<Light>& lights, std::vector<SceneObject>& objects,
+                    const Mesh& cube, Material& material);
     void drawLightMarkers(const std::vector<Light>& lights, const glm::mat4& viewProjection) const;
     bool wantsMouse() const;
     bool wantsKeyboard() const;
@@ -29,7 +33,11 @@ public:
 private:
     bool editLights(std::vector<Light>& lights);
 
-    int selected_ = 0;
+    void editObjects(std::vector<SceneObject>& objects, const Mesh& cube, const Material& material);
+
+    int selectedObject_ = 0;
+    CubeGrid grid_;
+    int selectedLight_ = 0;
     int newType_ = static_cast<int>(LightType::Point);
     GLuint timer_ = 0;
     bool pending_ = false;
@@ -79,7 +87,7 @@ inline bool DebugUI::editLights(std::vector<Light>& lights) {
     if (ImGui::Button("Add light")) {
         lights.push_back({.type = static_cast<LightType>(newType_),
                           .position = {0, 2, 3}, .direction = {0, -2, -3}});
-        selected_ = static_cast<int>(lights.size()) - 1;
+        selectedLight_ = static_cast<int>(lights.size()) - 1;
         changed = true;
     }
     ImGui::EndDisabled();
@@ -91,22 +99,22 @@ inline bool DebugUI::editLights(std::vector<Light>& lights) {
     auto label = [&](int i) {
         return std::to_string(i + 1) + "  " + types[static_cast<int>(lights[i].type)];
     };
-    if (ImGui::BeginCombo("Light", label(selected_).c_str())) {
+    if (ImGui::BeginCombo("Light", label(selectedLight_).c_str())) {
         for (int i = 0; i < static_cast<int>(lights.size()); ++i) {
-            if (ImGui::Selectable(label(i).c_str(), selected_ == i))
-                selected_ = i;
+            if (ImGui::Selectable(label(i).c_str(), selectedLight_ == i))
+                selectedLight_ = i;
         }
         ImGui::EndCombo();
     }
 
     if (ImGui::Button("Delete light")) {
-        lights.erase(lights.begin() + selected_);
-        if (selected_ > 0 && selected_ == static_cast<int>(lights.size()))
-            --selected_;
+        lights.erase(lights.begin() + selectedLight_);
+        if (selectedLight_ > 0 && selectedLight_ == static_cast<int>(lights.size()))
+            --selectedLight_;
         return true;
     }
 
-    Light& light = lights[selected_];
+    Light& light = lights[selectedLight_];
     if (light.type != LightType::Directional)
         changed |= ImGui::DragFloat3("Position", glm::value_ptr(light.position), 0.02f);
     if (light.type != LightType::Point) {
@@ -121,7 +129,65 @@ inline bool DebugUI::editLights(std::vector<Light>& lights) {
     return changed;
 }
 
-inline bool DebugUI::beginFrame(std::vector<Light>& lights, Material& material) {
+inline void DebugUI::editObjects(std::vector<SceneObject>& objects, const Mesh& cube,
+                                 const Material& material) {
+    ImGui::SeparatorText("Objects");
+    if (ImGui::Button("Add cube")) {
+        glm::vec3 position{0.0f};
+        if (!objects.empty())
+            position = objects[selectedObject_].transform.position + glm::vec3(2.5f, 0, 0);
+        objects.emplace_back(cube, material).transform.position = position;
+        selectedObject_ = static_cast<int>(objects.size()) - 1;
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(objects.empty());
+    if (ImGui::Button("Delete cube")) {
+        objects.erase(objects.begin() + selectedObject_);
+        if (selectedObject_ > 0 && selectedObject_ == static_cast<int>(objects.size()))
+            --selectedObject_;
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::TextDisabled("%zu cubes", objects.size());
+
+    if (!objects.empty()) {
+        auto label = [](int index) { return "Cube " + std::to_string(index + 1); };
+        if (ImGui::BeginCombo("Object", label(selectedObject_).c_str())) {
+            for (int i = 0; i < static_cast<int>(objects.size()); ++i) {
+                if (ImGui::Selectable(label(i).c_str(), i == selectedObject_))
+                    selectedObject_ = i;
+                if (i == selectedObject_)
+                    ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+        }
+
+        auto& object = objects[selectedObject_];
+        auto& transform = object.transform;
+        ImGui::DragFloat3("Position##cube", glm::value_ptr(transform.position), 0.02f);
+        auto degrees = glm::degrees(transform.rotation);
+        if (ImGui::DragFloat3("Rotation (deg)", glm::value_ptr(degrees), 0.5f)) {
+            transform.rotation = glm::radians(degrees);
+            object.autoRotate = false;
+        }
+        ImGui::DragFloat3("Scale", glm::value_ptr(transform.scale), 0.01f,
+                          0.01f, 100.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::Checkbox("Auto rotate", &object.autoRotate);
+    }
+
+    ImGui::SeparatorText("Cube grid");
+    ImGui::DragInt2("Columns / rows", grid_.size, 1.0f, 1, 100, "%d", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::DragFloat("Spacing", &grid_.spacing, 0.05f, 2.0f, 100.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    if (ImGui::Button("Replace cubes with grid")) {
+        objects = grid_.create(cube, material);
+        selectedObject_ = 0;
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("%d cubes", grid_.size[0] * grid_.size[1]);
+}
+
+inline bool DebugUI::beginFrame(std::vector<Light>& lights, std::vector<SceneObject>& objects,
+                                const Mesh& cube, Material& material) {
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
@@ -144,8 +210,9 @@ inline bool DebugUI::beginFrame(std::vector<Light>& lights, Material& material) 
     if (ImGui::Begin("Monte", nullptr, ImGuiWindowFlags_NoResize)) {
         ImGui::Text("%.0f FPS    CPU %.2f ms    GPU %.3f ms",
                     ImGui::GetIO().Framerate, cpuMs_, gpuMs_);
+        editObjects(objects, cube, material);
         changed = editLights(lights);
-        ImGui::SeparatorText("Material");
+        ImGui::SeparatorText("Shared material");
         ImGui::PushItemWidth(180);
         ImGui::SliderFloat("Shininess", &material.shininess, 1.0f, 256.0f,
                            "%.0f", ImGuiSliderFlags_AlwaysClamp);
@@ -201,7 +268,7 @@ inline void DebugUI::drawLightMarkers(const std::vector<Light>& lights, const gl
             draw->AddCircleFilled(center, 7, IM_COL32_BLACK);
             draw->AddCircleFilled(center, 5, color);
         }
-        if (i == selected_)
+        if (i == selectedLight_)
             draw->AddCircle(center, 10, IM_COL32_WHITE, 0, 2);
         const auto number = std::to_string(i + 1);
         draw->AddText({center.x + 14, center.y - 6}, IM_COL32_BLACK, number.c_str());

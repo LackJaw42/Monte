@@ -19,6 +19,7 @@ public:
     Mesh& operator=(const Mesh&) = delete;
 
     void draw() const;
+    void bind() const;
 
 private:
     GLuint vao_, vbo_;
@@ -47,6 +48,9 @@ inline Mesh::~Mesh() {
 }
 
 inline void Mesh::draw() const {
-    glBindVertexArray(vao_);
     glDrawArrays(GL_TRIANGLES, 0, vertexCount_);
+}
+
+inline void Mesh::bind() const{
+    glBindVertexArray(vao_);
 }

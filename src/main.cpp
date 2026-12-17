@@ -4,6 +4,7 @@
 #undef STB_IMAGE_IMPLEMENTATION
 
 #include "Camera.hpp"
+#include "CubeGrid.hpp"
 #include "DebugUI.hpp"
 #include "Light.hpp"
 #include "Material.hpp"
@@ -48,25 +49,35 @@ static void uploadLights(const Shader& shader, std::span<const Light> lights) {
     if (lights.size() > maxLights)
         throw std::runtime_error("Too many lights for basic.frag");
 
-    shader.setInt("lightCount", static_cast<int>(lights.size()));
+    shader.setUniform(5, static_cast<int>(lights.size())); // light count
+                                                           
+    int uniformPos = 7;
     for (size_t i = 0; i < lights.size(); ++i) {
         const Light& light = lights[i];
-        const std::string prefix = "lights[" + std::to_string(i) + "].";
-        shader.setInt((prefix + "type").c_str(), static_cast<int>(light.type));
-        shader.setVec3((prefix + "color").c_str(), light.color * light.intensity);
+        shader.setUniform(uniformPos, static_cast<int>(light.type)); // light type
+        uniformPos ++;
+        shader.setUniform(uniformPos, light.color * light.intensity);
+        uniformPos ++;
 
-        if (light.type != LightType::Directional)
-            shader.setVec3((prefix + "position").c_str(), light.position);
+        if (light.type != LightType::Directional){
+            shader.setUniform(uniformPos, light.position);
+        }
+        uniformPos ++;
         if (light.type != LightType::Point) {
             if (glm::length(light.direction) == 0.0f)
                 throw std::runtime_error("Light direction cannot be zero");
-            shader.setVec3((prefix + "direction").c_str(), glm::normalize(light.direction));
+            shader.setUniform(uniformPos, glm::normalize(light.direction));
         }
+        uniformPos ++;
         if (light.type == LightType::Spot) {
             if (light.innerAngle < 0 || light.innerAngle >= light.outerAngle || light.outerAngle > 90)
                 throw std::runtime_error("Spotlight requires 0 <= inner angle < outer angle <= 90");
-            shader.setFloat((prefix + "innerCos").c_str(), std::cos(glm::radians(light.innerAngle)));
-            shader.setFloat((prefix + "outerCos").c_str(), std::cos(glm::radians(light.outerAngle)));
+            shader.setUniform(uniformPos, std::cos(glm::radians(light.innerAngle)));
+            uniformPos ++;
+            shader.setUniform(uniformPos, std::cos(glm::radians(light.outerAngle)));
+            uniformPos ++;
+        }else{
+            uniformPos += 2;
         }
     }
 }
@@ -78,7 +89,7 @@ static void render(GLFWwindow* window) {
         .specular = Texture(MONTE_ROOT "/assets/container2_specular.png", Texture::ColorSpace::Linear),
     };
     Mesh cube(cubeVertices());
-    SceneObject crate(cube, crateMaterial);
+    auto objects = CubeGrid{}.create(cube, crateMaterial);
 
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);
@@ -120,7 +131,7 @@ static void render(GLFWwindow* window) {
             continue;
         }
 
-        if (ui.beginFrame(lights, crateMaterial))
+        if (ui.beginFrame(lights, objects, cube, crateMaterial))
             uploadLights(shader, lights);
 
         const bool rightHeld = (looking || !ui.wantsMouse())
@@ -153,14 +164,30 @@ static void render(GLFWwindow* window) {
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         const float aspect = static_cast<float>(width) / height;
-        shader.setVec3("cameraPosition", camera.position());
+        shader.setUniform(6, camera.position());
         const auto view = camera.view();
         const auto projection = glm::perspective(glm::radians(45.0f), aspect, 0.1f, 100.0f);
-        shader.setMat4("view", view);
-        shader.setMat4("projection", projection);
+        shader.setUniform(1, view);
+        shader.setUniform(2, projection);
 
-        crate.transform.rotate({0.0f, 0.5f, 0.0f}, deltaTime);
-        crate.draw(shader);
+        const Mesh*     currentMesh {nullptr};
+        const Material* currentMaterial {nullptr};
+
+        for (auto& object : objects) {
+            if(object.getMaterial() != currentMaterial){
+                object.bind(shader);
+                currentMaterial = object.getMaterial();
+            }
+
+            if(object.getMesh() != currentMesh){
+                object.getMesh()->bind();
+                currentMesh = object.getMesh();
+            }
+
+            if (object.autoRotate)
+                object.transform.rotate({0.0f, 0.5f, 0.0f}, deltaTime);
+            object.draw(shader);
+        }
 
         ui.drawLightMarkers(lights, projection * view);
         ui.render(frameStart);
