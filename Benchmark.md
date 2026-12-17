@@ -1,3 +1,80 @@
+# Monte v1.0 measurements
+
+**Frustum culling gave the biggest saving in the default view.** With CPU instancing, rejecting 1,822 of 2,000 helmets reduced median frame latency from 6.202 to 0.757 ms. That is an 8.2× speedup on this camera and machine.
+
+![CPU submission and frame latency in three views](docs/results.svg)
+
+## How to read the results
+
+- **CPU-bound case.** Looking away from 100,000 static objects isolates traversal. The instanced CPU path spent 0.297 ms checking transforms and 0.837 ms testing visibility. Packed arrays brought total CPU submission down from 1.145 to 0.725 ms. Keeping matrices resident on the GPU and dispatching one indirect draw reduced frame latency to 0.041 ms. This extreme case has zero visible helmets.
+- **GPU-bound case.** The wide camera submitted 1,730 helmets, about 26.7 million triangles. Switching from individual draws to multi-draw reduced CPU submission from 0.440 to 0.009 ms. Frame latency increased from 5.201 to 5.592 ms. The GPU already dominated the frame. The measurements alone cannot identify the specific GPU stage responsible.
+- **Animation.** Rotating all 2,000 helmets reduced the benefit of retaining static data. The packed transform pass took 0.043 ms against 0.065 ms for object instancing. Changing even one pose currently uploads the entire GPU input array. The CPU SoA path uploads just the visible matrices.
+- **Single versus multi-draw.** One material and mesh already fit in a single command. The wide-view difference between the two GPU paths was 0.014 ms. Treat small differences as noise until reproduced across more runs. The default remains CPU instancing.
+
+## Method
+
+Measured 17 December 2026 on Debian 13, Intel Core i5-12450HX, NVIDIA GeForce RTX 4060 Laptop GPU, OpenGL 4.6, NVIDIA 550.163.01, GCC 14.2, CMake Release with -O3 and NDEBUG.
+
+Run the [Release build](README.md#build-and-run) three times from the repository root.
+
+~~~bash
+for run in 1 2 3; do
+    __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia \
+        ./build/release/monte --benchmark > "build/run-$run.csv" || exit 1
+done
+~~~
+
+Each process renders the same six cases and five paths in fixed order. Each combination starts with fresh objects and runs 10 warmup frames and 30 measured frames. The table gives the median of the three per-run medians for each metric. [All 90 per-run rows](docs/measurements.csv) include CPU transform and visibility times. In GPU modes the CPU visibility column measures dispatch overhead. The SoA visibility column includes compaction.
+
+The hidden 1280 × 720 OpenGL window uses the same mesh, materials, four lights, IBL, skybox, 45° vertical FOV and 0.1–100 clipping range as the interactive renderer. No ImGui, presentation, VSync, loading, initial packing or screenshot capture enters the timed region. The benchmark advances animation by 1/60 second per frame. GPU clocks and thermals were uncontrolled.
+
+- CPU time covers clearing, transforms, visibility, buffer updates and submitting the scene and skybox. It ends before the explicit wait.
+- GPU time uses GL_TIME_ELAPSED around the clear through skybox draw. It can include idle gaps between commands.
+- Frame time measures elapsed wall time through glFinish. This serializes frames to isolate latency. CPU and GPU work overlap within a frame, so adding their medians would double count work. Interactive FPS also depends on frame overlap, presentation and UI work.
+
+The close view uses the startup camera. Small reduces the grid to 10 × 2 × 10. Wide looks down −Z from (0, 33, 55). Unculled uses the close camera without frustum tests. Animated uses the close camera and rotates every helmet at 0.5 radians per second. Away faces +Z from (0, 0, 4) with a 100 × 100 × 10 grid.
+
+After each combination, the runner checks the final submitted count and RGB image against individual draws under identical settings. It fails on a count mismatch, OpenGL error or more than 0.1% differing color channels, allowing for equal-depth ties in GPU compaction. All final comparisons were pixel-identical in these runs. Submitted counts below refer to the final frame.
+
+## Release results
+
+| View | Submitted / total | Path | CPU (ms) | GPU (ms) | Frame (ms) |
+|---|---:|---|---:|---:|---:|
+| small | 126 / 200 | Individual | 0.0345 | 0.4045 | 0.4497 |
+| small | 126 / 200 | Instanced | 0.0098 | 0.5120 | 0.5333 |
+| small | 126 / 200 | CPU SoA | 0.0089 | 0.5407 | 0.5609 |
+| small | 126 / 200 | GPU indirect | 0.0073 | 0.5663 | 0.5839 |
+| small | 126 / 200 | GPU multi-draw | 0.0295 | 0.5765 | 0.5927 |
+| close | 178 / 2000 | Individual | 0.0685 | 0.6892 | 0.7699 |
+| close | 178 / 2000 | Instanced | 0.0322 | 0.7117 | 0.7567 |
+| close | 178 / 2000 | CPU SoA | 0.0304 | 0.6984 | 0.7410 |
+| close | 178 / 2000 | GPU indirect | 0.0288 | 0.7910 | 0.8065 |
+| close | 178 / 2000 | GPU multi-draw | 0.0074 | 0.7470 | 0.7654 |
+| wide | 1730 / 2000 | Individual | 0.4402 | 4.9633 | 5.2010 |
+| wide | 1730 / 2000 | Instanced | 0.0686 | 5.3576 | 5.4536 |
+| wide | 1730 / 2000 | CPU SoA | 0.0602 | 5.4200 | 5.5013 |
+| wide | 1730 / 2000 | GPU indirect | 0.0089 | 5.5731 | 5.6060 |
+| wide | 1730 / 2000 | GPU multi-draw | 0.0088 | 5.5716 | 5.5920 |
+| unculled | 2000 / 2000 | Individual | 0.4577 | 5.6310 | 5.8323 |
+| unculled | 2000 / 2000 | Instanced | 0.0257 | 6.1460 | 6.2016 |
+| unculled | 2000 / 2000 | CPU SoA | 0.0225 | 6.1496 | 6.2030 |
+| unculled | 2000 / 2000 | GPU indirect | 0.0088 | 6.4195 | 6.4398 |
+| unculled | 2000 / 2000 | GPU multi-draw | 0.0089 | 6.1947 | 6.2164 |
+| animated | 177 / 2000 | Individual | 0.1329 | 0.5724 | 0.7130 |
+| animated | 177 / 2000 | Instanced | 0.0965 | 0.6205 | 0.7278 |
+| animated | 177 / 2000 | CPU SoA | 0.0733 | 0.6994 | 0.7845 |
+| animated | 177 / 2000 | GPU indirect | 0.0545 | 0.8172 | 0.8834 |
+| animated | 177 / 2000 | GPU multi-draw | 0.0545 | 0.8079 | 0.8743 |
+| away | 0 / 100000 | Individual | 1.1445 | 0.0143 | 1.1721 |
+| away | 0 / 100000 | Instanced | 1.1449 | 0.0123 | 1.1695 |
+| away | 0 / 100000 | CPU SoA | 0.7248 | 0.0123 | 0.7471 |
+| away | 0 / 100000 | GPU indirect | 0.0072 | 0.0246 | 0.0409 |
+| away | 0 / 100000 | GPU multi-draw | 0.0072 | 0.0266 | 0.0432 |
+
+---
+
+The following historical cube tests used different geometry, instrumentation and configurations. Compare results within each experiment.
+
 # Monte renderer baseline
 
 Measured on 17 December 2026 with the working tree at commit `4984da2` plus the local multi-object and cube grid changes.

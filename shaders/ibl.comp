@@ -1,0 +1,105 @@
+#version 460 core
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D panorama;
+layout(rgba16f, binding = 0) writeonly uniform imageCube cubeMap;
+layout(rg16f, binding = 1) writeonly uniform image2D brdfMap;
+layout(location = 0) uniform int pass;
+layout(location = 1) uniform float roughness;
+
+const float PI = 3.14159265;
+
+vec3 faceDirection(int face, float u, float v) {
+    if (face == 0) return vec3( 1, -v, -u);
+    if (face == 1) return vec3(-1, -v,  u);
+    if (face == 2) return vec3( u,  1,  v);
+    if (face == 3) return vec3( u, -1, -v);
+    if (face == 4) return vec3( u, -v,  1);
+    return vec3(-u, -v, -1);
+}
+
+vec2 hammersley(uint i, uint count) {
+    return vec2(float(i) / count, float(bitfieldReverse(i)) * exp2(-32.0));
+}
+
+// Sample GGX half vectors in the local frame where +Z is the normal.
+vec3 sampleGGX(vec2 xi, float r) {
+    float a = r * r;
+    float z = sqrt((1.0 - xi.y) / (1.0 + (a*a - 1.0) * xi.y));
+    float phi = 2.0 * PI * xi.x;
+    return vec3(sqrt(max(0.0, 1.0 - z*z)) * vec2(cos(phi), sin(phi)), z);
+}
+
+vec3 radiance(vec3 L, float solidAngle) {
+    vec2 uv = vec2(0.5 + atan(L.z, L.x) / (2.0 * PI), acos(clamp(L.y, -1, 1)) / PI);
+    vec2 size = textureSize(panorama, 0);
+    float texelAngle = 2.0 * PI * PI * max(sin(uv.y * PI), 0.001) / (size.x * size.y);
+    float lod = 0.5 * log2(max(solidAngle / texelAngle, 1.0));
+    return textureLod(panorama, uv, lod).rgb;
+}
+
+vec3 convolve(vec3 N) {
+    vec3 up = abs(N.y) < 0.999 ? vec3(0,1,0) : vec3(1,0,0);
+    vec3 T = normalize(cross(up, N));
+    mat3 basis = mat3(T, cross(N, T), N);
+    vec3 sum = vec3(0);
+    if (pass == 0) {
+        // Cosine-weighted sampling cancels the Lambert cosine and 1/pi.
+        const uint count = 512u;
+        for (uint i = 0u; i < count; ++i) {
+            vec2 xi = hammersley(i, count);
+            float phi = 2.0 * PI * xi.x;
+            vec3 L = vec3(sqrt(xi.y) * vec2(cos(phi), sin(phi)), sqrt(1.0 - xi.y));
+            sum += radiance(basis * L, PI / (count * L.z));
+        }
+        return sum / count;
+    }
+
+    if (roughness == 0.0) return radiance(N, 0.0);
+    const uint count = 256u;
+    float weight = 0.0;
+    float a2 = pow(roughness, 4.0);
+    for (uint i = 0u; i < count; ++i) {
+        vec3 H = sampleGGX(hammersley(i, count), roughness);
+        vec3 L = reflect(vec3(0,0,-1), H);
+        if (L.z <= 0.0) continue;
+        // With V = N the reflected direction has PDF D(H)/4.
+        float d = H.z * H.z * (a2 - 1.0) + 1.0;
+        float pdf = a2 / (4.0 * PI * d * d);
+        sum += radiance(basis * L, 1.0 / (count * pdf)) * L.z;
+        weight += L.z;
+    }
+    return sum / weight;
+}
+
+// Integrate the scale and bias of Schlick Fresnel for each view angle and roughness.
+vec2 integrateBRDF(float nv, float r) {
+    vec3 V = vec3(sqrt(1.0 - nv*nv), 0, nv);
+    float k = r*r * 0.5;
+    vec2 sum = vec2(0);
+    const uint count = 512u;
+    for (uint i = 0u; i < count; ++i) {
+        vec3 H = sampleGGX(hammersley(i, count), r);
+        vec3 L = reflect(-V, H);
+        if (L.z <= 0.0) continue;
+        float vh = clamp(dot(V, H), 0.0, 1.0);
+        float visibility = L.z * vh / (H.z * mix(nv, 1.0, k) * mix(L.z, 1.0, k));
+        float f = pow(1.0 - vh, 5.0);
+        sum += vec2(1.0 - f, f) * visibility;
+    }
+    return sum / count;
+}
+
+void main() {
+    ivec3 pixel = ivec3(gl_GlobalInvocationID);
+    if (pass == 2) {
+        vec2 uv = (pixel.xy + 0.5) / imageSize(brdfMap);
+        imageStore(brdfMap, pixel.xy, vec4(integrateBRDF(uv.x, uv.y), 0, 1));
+        return;
+    }
+    ivec2 size = imageSize(cubeMap);
+    if (any(greaterThanEqual(pixel.xy, size))) return;
+    vec2 st = 2.0 * (pixel.xy + 0.5) / size - 1.0;
+    vec3 N = normalize(faceDirection(pixel.z, st.x, st.y));
+    imageStore(cubeMap, pixel, vec4(convolve(N), 1));
+}

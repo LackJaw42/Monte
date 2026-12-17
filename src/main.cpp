@@ -4,13 +4,16 @@
 #undef STB_IMAGE_IMPLEMENTATION
 
 #include "Camera.hpp"
-#include "CubeGrid.hpp"
+#include "ObjectGrid.hpp"
+#include "Environment.hpp"
+#include "LoadMesh.hpp"
 #include "DebugUI.hpp"
 #include "Light.hpp"
 #include "Material.hpp"
 #include "Mesh.hpp"
-#include "RenderBatch.hpp"
-#include "SceneObject.hpp"
+#include "Profiler.hpp"
+#include "Renderer.hpp"
+#include "Benchmark.hpp"
 #include "Shader.hpp"
 #include "Texture.hpp"
 
@@ -26,107 +29,46 @@
 #include <string>
 #include <vector>
 
-static std::vector<Mesh::Vertex> cubeVertices() {
-    std::vector<Mesh::Vertex> vertices;
-    // Each face has its own normal and covers the full texture.
-    auto face = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d) {
-        const auto normal = glm::normalize(glm::cross(b - a, c - a));
-        vertices.insert(vertices.end(), {
-            {a, normal, {0, 0}}, {b, normal, {1, 0}}, {c, normal, {1, 1}},
-            {a, normal, {0, 0}}, {c, normal, {1, 1}}, {d, normal, {0, 1}}
-        });
-    };
-
-    face({-1,-1, 1}, { 1,-1, 1}, { 1, 1, 1}, {-1, 1, 1}); // front
-    face({ 1,-1,-1}, {-1,-1,-1}, {-1, 1,-1}, { 1, 1,-1}); // back
-    face({ 1,-1, 1}, { 1,-1,-1}, { 1, 1,-1}, { 1, 1, 1}); // right
-    face({-1,-1,-1}, {-1,-1, 1}, {-1, 1, 1}, {-1, 1,-1}); // left
-    face({-1, 1, 1}, { 1, 1, 1}, { 1, 1,-1}, {-1, 1,-1}); // top
-    face({-1,-1,-1}, { 1,-1,-1}, { 1,-1, 1}, {-1,-1, 1}); // bottom
-    return vertices;
-}
-
 static void uploadLights(const Shader& shader, std::span<const Light> lights) {
     if (lights.size() > maxLights)
         throw std::runtime_error("Too many lights for basic.frag");
 
-    shader.setUniform(5, static_cast<int>(lights.size())); // light count
-                                                           
-    int uniformPos = 7;
-    for (size_t i = 0; i < lights.size(); ++i) {
+    shader.setUniform(5, static_cast<int>(lights.size()));
+    for (std::size_t i = 0; i < lights.size(); ++i) {
         const Light& light = lights[i];
-        shader.setUniform(uniformPos, static_cast<int>(light.type)); // light type
-        uniformPos ++;
-        shader.setUniform(uniformPos, light.color * light.intensity);
-        uniformPos ++;
-
-        if (light.type != LightType::Directional){
-            shader.setUniform(uniformPos, light.position);
-        }
-        uniformPos ++;
+        const int base = 7 + 6 * static_cast<int>(i);
+        shader.setUniform(base, static_cast<int>(light.type));
+        shader.setUniform(base + 1, light.color * light.intensity);
+        if (light.type != LightType::Directional)
+            shader.setUniform(base + 2, light.position);
         if (light.type != LightType::Point) {
             if (glm::length(light.direction) == 0.0f)
                 throw std::runtime_error("Light direction cannot be zero");
-            shader.setUniform(uniformPos, glm::normalize(light.direction));
+            shader.setUniform(base + 3, glm::normalize(light.direction));
         }
-        uniformPos ++;
         if (light.type == LightType::Spot) {
             if (light.innerAngle < 0 || light.innerAngle >= light.outerAngle || light.outerAngle > 90)
                 throw std::runtime_error("Spotlight requires 0 <= inner angle < outer angle <= 90");
-            shader.setUniform(uniformPos, std::cos(glm::radians(light.innerAngle)));
-            uniformPos ++;
-            shader.setUniform(uniformPos, std::cos(glm::radians(light.outerAngle)));
-            uniformPos ++;
-        }else{
-            uniformPos += 2;
+            shader.setUniform(base + 4, std::cos(glm::radians(light.innerAngle)));
+            shader.setUniform(base + 5, std::cos(glm::radians(light.outerAngle)));
         }
     }
 }
 
-static void drawIndividual(const Shader& shader, std::span<const SceneObject> objects) {
-    const Mesh* currentMesh = nullptr;
-    const Material* currentMaterial = nullptr;
-    for (const auto& object : objects) {
-        if (object.getMaterial() != currentMaterial) {
-            currentMaterial = object.getMaterial();
-            currentMaterial->bind(shader);
-        }
-        if (object.getMesh() != currentMesh) {
-            currentMesh = object.getMesh();
-            currentMesh->bind();
-        }
-        object.draw(shader);
-    }
-}
-
-static void drawInstanced(const Shader& shader, std::span<const SceneObject> objects,
-                          std::vector<RenderBatch>& batches) {
-    for (auto& batch : batches)
-        batch.clear();
-
-    for (const auto& object : objects) {
-        const auto& mesh = *object.getMesh();
-        const auto& material = *object.getMaterial();
-        auto it = std::find_if(batches.begin(), batches.end(), [&](const RenderBatch& batch) {
-            return batch.matches(mesh, material);
-        });
-        auto& batch = it == batches.end() ? batches.emplace_back(mesh, material) : *it;
-        batch.addModelMatrix(object.transform.modelMatrix());
-    }
-
-    for (auto& batch : batches)
-        batch.draw(shader);
-}
-
-static void render(GLFWwindow* window) {
+static void render(GLFWwindow* window, bool benchmark) {
     Shader shader(MONTE_ROOT "/shaders/basic.vert", MONTE_ROOT "/shaders/basic.frag");
-    Material crateMaterial{
-        .diffuse = Texture(MONTE_ROOT "/assets/container2.png"),
-        .specular = Texture(MONTE_ROOT "/assets/container2_specular.png", Texture::ColorSpace::Linear),
+    Environment environment(MONTE_ROOT "/assets/studio.hdr");
+    environment.bind();
+    using Space = Texture::ColorSpace;
+    Material material{
+        .baseColor = Texture(MONTE_ROOT "/assets/DamagedHelmet/Default_albedo.jpg"),
+        .metalRoughness = Texture(MONTE_ROOT "/assets/DamagedHelmet/Default_metalRoughness.jpg", Space::Linear),
+        .normal = Texture(MONTE_ROOT "/assets/DamagedHelmet/Default_normal.jpg", Space::Linear),
+        .occlusion = Texture(MONTE_ROOT "/assets/DamagedHelmet/Default_AO.jpg", Space::Linear),
+        .emissive = Texture(MONTE_ROOT "/assets/DamagedHelmet/Default_emissive.jpg"),
     };
-    Mesh cube(cubeVertices());
-    auto objects = CubeGrid{}.create(cube, crateMaterial);
-    std::vector<RenderBatch> batches;
+    Mesh helmet = loadMesh(MONTE_ROOT "/assets/DamagedHelmet/DamagedHelmet.gltf");
+    Renderer renderer(helmet, material);
 
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);
@@ -134,8 +76,9 @@ static void render(GLFWwindow* window) {
     glEnable(GL_FRAMEBUFFER_SRGB);
     glClearColor(0.012f, 0.018f, 0.03f, 1.0f);
 
-    Camera camera({3.0f, 2.3f, 4.5f}, glm::vec3(0));
-    DebugUI ui(window);
+    Camera camera({-0.6f, 0.4f, 3.3f}, {-1.75f, 0, 0});
+
+    Profiler profiler;
     std::vector<Light> lights = {
         {.type = LightType::Directional, .intensity = 0.45f, .direction = {-1, -2, -1}},
         {.type = LightType::Point, .color = {1.0f, 0.48f, 0.22f},
@@ -145,15 +88,23 @@ static void render(GLFWwindow* window) {
         {.type = LightType::Spot, .position = {0, 1, 4}, .direction = {0, -1, -3},
          .innerAngle = 7.0f, .outerAngle = 14.0f},
     };
-    shader.use();
     uploadLights(shader, lights);
 
+    if (benchmark) {
+        runBenchmarks(renderer, shader, environment, helmet, material);
+        return;
+    }
+    auto objects = ObjectGrid{}.create(helmet, material);
+    DebugUI ui(window);
     double lastTime = glfwGetTime();
     double lastX = 0, lastY = 0;
     bool looking = false;
     while (!glfwWindowShouldClose(window)) {
-        const double frameStart = glfwGetTime();
-        glfwPollEvents();
+        profiler.beginFrame();
+        {
+            auto timer = profiler.time(Profiler::Input);
+            glfwPollEvents();
+        }
         if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS)
             break;
 
@@ -168,63 +119,85 @@ static void render(GLFWwindow* window) {
             continue;
         }
 
-        if (ui.beginFrame(lights, objects, cube, crateMaterial))
-            uploadLights(shader, lights);
-
-        const bool rightHeld = (looking || !ui.wantsMouse())
-                            && glfwGetWindowAttrib(window, GLFW_FOCUSED)
-                            && glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS;
-        if (rightHeld != looking) {
-            looking = rightHeld;
-            glfwSetInputMode(window, GLFW_CURSOR, looking ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
-            // Reset the reference point so grabbing the cursor never rotates the camera.
-            glfwGetCursorPos(window, &lastX, &lastY);
-        }
-        if (looking) {
-            double x, y;
-            glfwGetCursorPos(window, &x, &y);
-            camera.rotate(static_cast<float>(x - lastX), static_cast<float>(y - lastY));
-            lastX = x;
-            lastY = y;
+        bool lightsChanged;
+        {
+            auto timer = profiler.time(Profiler::UI);
+            lightsChanged = ui.beginFrame(lights, objects, helmet, material, profiler);
         }
 
-        if (!ui.wantsKeyboard()) {
-            auto key = [window](int code) {
-                return glfwGetKey(window, code) == GLFW_PRESS ? 1.0f : 0.0f;
-            };
-            camera.move({key(GLFW_KEY_D) - key(GLFW_KEY_A),
-                         key(GLFW_KEY_E) - key(GLFW_KEY_Q),
-                         key(GLFW_KEY_W) - key(GLFW_KEY_S)}, deltaTime);
+        {
+            auto timer = profiler.time(Profiler::Input);
+            const bool rightHeld = (looking || !ui.wantsMouse())
+                                && glfwGetWindowAttrib(window, GLFW_FOCUSED)
+                                && glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS;
+            if (rightHeld != looking) {
+                looking = rightHeld;
+                glfwSetInputMode(window, GLFW_CURSOR, looking ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+                // Reset the reference point so grabbing the cursor never rotates the camera.
+                glfwGetCursorPos(window, &lastX, &lastY);
+            }
+            if (looking) {
+                double x, y;
+                glfwGetCursorPos(window, &x, &y);
+                camera.rotate(static_cast<float>(x - lastX), static_cast<float>(y - lastY));
+                lastX = x;
+                lastY = y;
+            }
+
+            if (!ui.wantsKeyboard()) {
+                auto key = [window](int code) {
+                    return glfwGetKey(window, code) == GLFW_PRESS ? 1.0f : 0.0f;
+                };
+                camera.move({key(GLFW_KEY_D) - key(GLFW_KEY_A),
+                             key(GLFW_KEY_E) - key(GLFW_KEY_Q),
+                             key(GLFW_KEY_W) - key(GLFW_KEY_S)}, deltaTime);
+            }
         }
 
-        glViewport(0, 0, width, height);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glm::mat4 viewProjection, skyViewProjection;
+        {
+            auto timer = profiler.time(Profiler::Setup);
+            glViewport(0, 0, width, height);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            if (lightsChanged)
+                uploadLights(shader, lights);
 
-        const float aspect = static_cast<float>(width) / height;
-        shader.setUniform(6, camera.position());
-        const auto view = camera.view();
-        const auto projection = glm::perspective(glm::radians(45.0f), aspect, 0.1f, 100.0f);
-        shader.setUniform(1, view);
-        shader.setUniform(2, projection);
-
-        for (auto& object : objects) {
-            if (object.autoRotate)
-                object.transform.rotate({0.0f, 0.5f, 0.0f}, deltaTime);
+            const float aspect = static_cast<float>(width) / height;
+            const auto view = camera.view();
+            const auto projection = glm::perspective(glm::radians(45.0f), aspect, 0.1f, 100.0f);
+            viewProjection = projection * view;
+            // The sky rotates with the view but stays infinitely far away.
+            skyViewProjection = projection * glm::mat4(glm::mat3(view));
+            shader.setUniform(6, camera.position());
+            shader.setUniform(1, view);
+            shader.setUniform(2, projection);
+            shader.setUniform(104, ui.environmentStrength());
+            shader.setUniform(105, ui.exposure());
         }
 
-        shader.setUniform(103, ui.instancingEnabled());
-        if (ui.instancingEnabled())
-            drawInstanced(shader, objects, batches);
-        else
-            drawIndividual(shader, objects);
+        renderer.draw(objects, shader, profiler, viewProjection, deltaTime,
+                      ui.path(), ui.cullingEnabled(), ui.objectsChanged());
+        if (ui.skyboxEnabled()) {
+            auto timer = profiler.time(Profiler::Draw);
+            environment.drawSkybox(skyViewProjection, ui.skyboxBrightness());
+        }
 
-        ui.drawLightMarkers(lights, projection * view);
-        ui.render(frameStart);
-        glfwSwapBuffers(window);
+        {
+            auto timer = profiler.time(Profiler::UI);
+            ui.drawLightMarkers(lights, viewProjection);
+            ui.render(renderer.sampleCount(), objects.size(), helmet.triangleCount());
+        }
+        profiler.finishCpuFrame();
+        {
+            auto timer = profiler.time(Profiler::Swap);
+            glfwSwapBuffers(window);
+        }
+        profiler.endFrame();
     }
 }
 
-static void run() {
+static void run(bool benchmark) {
+    if (benchmark) glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
@@ -238,17 +211,22 @@ static void run() {
     glfwMakeContextCurrent(window.get());
     if (!gladLoadGL(glfwGetProcAddress))
         throw std::runtime_error("Failed to load OpenGL");
-    glfwSwapInterval(1);
-    render(window.get());
+    glfwSwapInterval(benchmark ? 0 : 1);
+    render(window.get(), benchmark);
 }
 
-int main() {
+int main(int argc, char** argv) {
+    const bool benchmark = argc == 2 && std::string(argv[1]) == "--benchmark";
+    if (argc > 1 && !benchmark) {
+        std::cerr << "Usage: monte [--benchmark]\n";
+        return 1;
+    }
     glfwSetErrorCallback([](int, const char* message) { std::cerr << message << '\n'; });
     if (!glfwInit())
         return 1;
 
     try {
-        run();
+        run(benchmark);
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         glfwTerminate();

@@ -11,6 +11,7 @@
 class Shader {
 public:
     Shader(const char* vertexPath, const char* fragmentPath);
+    explicit Shader(const char* computePath);
     ~Shader();
     Shader(const Shader&) = delete;
     Shader& operator=(const Shader&) = delete;
@@ -27,17 +28,8 @@ public:
     void setUniform(const char* name, const glm::vec3& value) const;
     void setUniform(const char* name, const glm::mat4& value) const;
 
-    // Keep existing callers working while they migrate to setUniform.
-    void setInt(GLint location, int value) const { setUniform(location, value); }
-    void setInt(const char* name, int value) const { setUniform(name, value); }
-    void setFloat(GLint location, float value) const { setUniform(location, value); }
-    void setFloat(const char* name, float value) const { setUniform(name, value); }
-    void setVec3(GLint location, const glm::vec3& value) const { setUniform(location, value); }
-    void setVec3(const char* name, const glm::vec3& value) const { setUniform(name, value); }
-    void setMat4(GLint location, const glm::mat4& value) const { setUniform(location, value); }
-    void setMat4(const char* name, const glm::mat4& value) const { setUniform(name, value); }
-
 private:
+    Shader(const char* firstPath, GLenum firstType, const char* fragmentPath);
     static void attachShader(GLuint program, GLenum type, const char* path);
 
     GLuint program_;
@@ -71,10 +63,17 @@ inline void Shader::attachShader(GLuint program, GLenum type, const char* path) 
 }
 
 inline Shader::Shader(const char* vertexPath, const char* fragmentPath)
+    : Shader(vertexPath, GL_VERTEX_SHADER, fragmentPath) {}
+
+inline Shader::Shader(const char* computePath)
+    : Shader(computePath, GL_COMPUTE_SHADER, nullptr) {}
+
+inline Shader::Shader(const char* firstPath, GLenum firstType, const char* fragmentPath)
     : program_(glCreateProgram()) {
     try {
-        attachShader(program_, GL_VERTEX_SHADER, vertexPath);
-        attachShader(program_, GL_FRAGMENT_SHADER, fragmentPath);
+        attachShader(program_, firstType, firstPath);
+        if (fragmentPath)
+            attachShader(program_, GL_FRAGMENT_SHADER, fragmentPath);
         glLinkProgram(program_);
 
         GLint linked;

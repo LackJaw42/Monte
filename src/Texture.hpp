@@ -25,7 +25,7 @@ private:
 
 inline Texture::Texture(const char* path, ColorSpace space) {
     int width, height;
-    stbi_set_flip_vertically_on_load(true);
+    stbi_set_flip_vertically_on_load(false);
     std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> pixels(
         stbi_load(path, &width, &height, nullptr, STBI_rgb_alpha), stbi_image_free);
     if (!pixels)
@@ -39,7 +39,7 @@ inline Texture::Texture(const char* path, ColorSpace space) {
     glTextureSubImage2D(id_, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.get());
     glGenerateTextureMipmap(id_);
     glTextureParameteri(id_, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTextureParameteri(id_, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTextureParameteri(id_, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 }
 
 inline Texture::~Texture() {

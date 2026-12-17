@@ -1,8 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
-project(Monte LANGUAGES C CXX)
+project(Monte VERSION 1.0.0 LANGUAGES C CXX)
 
 find_package(glfw3 REQUIRED)
 find_package(glm REQUIRED)
+find_package(assimp REQUIRED)
 find_path(STB_INCLUDE_DIR stb_image.h PATH_SUFFIXES stb REQUIRED)
 
 include(FetchContent)
@@ -33,5 +34,5 @@ target_link_libraries(imgui PRIVATE glfw ${CMAKE_DL_LIBS})
 add_executable(monte src/main.cpp)
 target_compile_features(monte PRIVATE cxx_std_20)
 target_include_directories(monte SYSTEM PRIVATE ${STB_INCLUDE_DIR})
-target_link_libraries(monte PRIVATE imgui glfw glm::glm glad_gl_core_46)
+target_link_libraries(monte PRIVATE assimp::assimp imgui glfw glm::glm glad_gl_core_46)
 target_compile_definitions(monte PRIVATE GLFW_INCLUDE_NONE MONTE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")

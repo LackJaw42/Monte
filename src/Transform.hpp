@@ -26,6 +26,7 @@ public:
 
     void rotate(glm::vec3 radiansPerSecond, float deltaTime);
     const glm::mat4& modelMatrix() const;
+    static glm::mat4 compose(glm::vec3 position, glm::vec3 rotation, glm::vec3 scale);
 
 private:
     glm::vec3 position{0.0f};
@@ -42,16 +43,18 @@ inline void Transform::rotate(glm::vec3 radiansPerSecond, float deltaTime) {
 }
 
 inline const glm::mat4& Transform::modelMatrix() const {
-    if(!isDirty) {
-        return cachedMatrix;
+    if (isDirty) {
+        cachedMatrix = compose(position, rotation, scale);
+        isDirty = false;
     }
+    return cachedMatrix;
+}
+
+inline glm::mat4 Transform::compose(glm::vec3 position, glm::vec3 rotation, glm::vec3 scale) {
     // Applied right to left: local scale, X/Y/Z rotation, then world translation.
     auto model = glm::translate(glm::mat4(1.0f), position);
     model = glm::rotate(model, rotation.z, glm::vec3(0, 0, 1));
     model = glm::rotate(model, rotation.y, glm::vec3(0, 1, 0));
     model = glm::rotate(model, rotation.x, glm::vec3(1, 0, 0));
-    model = glm::scale(model, scale);
-    cachedMatrix = model;
-    isDirty = false;
-    return cachedMatrix;
+    return glm::scale(model, scale);
 }

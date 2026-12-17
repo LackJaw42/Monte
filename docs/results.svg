@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 580" font-family="system-ui,sans-serif" fill="#edf3f9">
+<rect width="1000" height="580" rx="14" fill="#111c2b"/>
+<text x="30" y="44" fill="#eef3ff" font-size="26" font-weight="700">Monte  /  Rendering cost</text>
+<text x="30" y="73" fill="#a6bdd4" font-size="16" font-weight="400">RTX 4060 Laptop GPU    •    Median milliseconds    •    Shorter bars are faster    •    Each plot has its own scale</text>
+<text x="30" y="120" fill="#eef3ff" font-size="18" font-weight="600">Wide view  /  CPU submission</text>
+<text x="30" y="156" fill="#c6d8eb" font-size="15" font-weight="400">Individual</text>
+<rect x="175" y="143" width="245" height="14" rx="3" fill="#23374e"/>
+<rect x="175" y="143" width="215.69" height="14" rx="3" fill="#99b3d0"/>
+<text x="428" y="156" fill="#eef3ff" font-size="15" font-weight="400">0.440</text>
+<text x="30" y="190" fill="#c6d8eb" font-size="15" font-weight="400">Instanced</text>
+<rect x="175" y="177" width="245" height="14" rx="3" fill="#23374e"/>
+<rect x="175" y="177" width="33.60" height="14" rx="3" fill="#99b3d0"/>
+<text x="428" y="190" fill="#eef3ff" font-size="15" font-weight="400">0.069</text>
+<text x="30" y="224" fill="#c6d8eb" font-size="15" font-weight="400">CPU SoA</text>
+<rect x="175" y="211" width="245" height="14" rx="3" fill="#23374e"/>
+<rect x="175" y="211" width="29.48" height="14" rx="3" fill="#55dfc6"/>
+<text x="428" y="224" fill="#eef3ff" font-size="15" font-weight="400">0.060</text>
+<text x="30" y="258" fill="#c6d8eb" font-size="15" font-weight="400">GPU indirect</text>
+<rect x="175" y="245" width="245" height="14" rx="3" fill="#23374e"/>
+<rect x="175" y="245" width="4.36" height="14" rx="3" fill="#ffbc67"/>
+<text x="428" y="258" fill="#eef3ff" font-size="15" font-weight="400">0.009</text>
+<text x="30" y="292" fill="#c6d8eb" font-size="15" font-weight="400">GPU multi-draw</text>
+<rect x="175" y="279" width="245" height="14" rx="3" fill="#23374e"/>
+<rect x="175" y="279" width="4.33" height="14" rx="3" fill="#ffbc67"/>
+<text x="428" y="292" fill="#eef3ff" font-size="15" font-weight="400">0.009</text>
+<text x="520" y="120" fill="#eef3ff" font-size="18" font-weight="600">Wide view  /  Frame latency</text>
+<text x="520" y="156" fill="#c6d8eb" font-size="15" font-weight="400">Individual</text>
+<rect x="665" y="143" width="245" height="14" rx="3" fill="#23374e"/>
+<rect x="665" y="143" width="212.38" height="14" rx="3" fill="#99b3d0"/>
+<text x="918" y="156" fill="#eef3ff" font-size="15" font-weight="400">5.201</text>
+<text x="520" y="190" fill="#c6d8eb" font-size="15" font-weight="400">Instanced</text>
+<rect x="665" y="177" width="245" height="14" rx="3" fill="#23374e"/>
+<rect x="665" y="177" width="222.69" height="14" rx="3" fill="#99b3d0"/>
+<text x="918" y="190" fill="#eef3ff" font-size="15" font-weight="400">5.454</text>
+<text x="520" y="224" fill="#c6d8eb" font-size="15" font-weight="400">CPU SoA</text>
+<rect x="665" y="211" width="245" height="14" rx="3" fill="#23374e"/>
+<rect x="665" y="211" width="224.64" height="14" rx="3" fill="#55dfc6"/>
+<text x="918" y="224" fill="#eef3ff" font-size="15" font-weight="400">5.501</text>
+<text x="520" y="258" fill="#c6d8eb" font-size="15" font-weight="400">GPU indirect</text>
+<rect x="665" y="245" width="245" height="14" rx="3" fill="#23374e"/>
+<rect x="665" y="245" width="228.91" height="14" rx="3" fill="#ffbc67"/>
+<text x="918" y="258" fill="#eef3ff" font-size="15" font-weight="400">5.606</text>
+<text x="520" y="292" fill="#c6d8eb" font-size="15" font-weight="400">GPU multi-draw</text>
+<rect x="665" y="279" width="245" height="14" rx="3" fill="#23374e"/>
+<rect x="665" y="279" width="228.34" height="14" rx="3" fill="#ffbc67"/>
+<text x="918" y="292" fill="#eef3ff" font-size="15" font-weight="400">5.592</text>
+<text x="30" y="355" fill="#eef3ff" font-size="18" font-weight="600">Close view  /  Frame latency</text>
+<text x="30" y="391" fill="#c6d8eb" font-size="15" font-weight="400">Individual</text>
+<rect x="175" y="378" width="245" height="14" rx="3" fill="#23374e"/>
+<rect x="175" y="378" width="209.59" height="14" rx="3" fill="#99b3d0"/>
+<text x="428" y="391" fill="#eef3ff" font-size="15" font-weight="400">0.770</text>
+<text x="30" y="425" fill="#c6d8eb" font-size="15" font-weight="400">Instanced</text>
+<rect x="175" y="412" width="245" height="14" rx="3" fill="#23374e"/>
+<rect x="175" y="412" width="206.00" height="14" rx="3" fill="#99b3d0"/>
+<text x="428" y="425" fill="#eef3ff" font-size="15" font-weight="400">0.757</text>
+<text x="30" y="459" fill="#c6d8eb" font-size="15" font-weight="400">CPU SoA</text>
+<rect x="175" y="446" width="245" height="14" rx="3" fill="#23374e"/>
+<rect x="175" y="446" width="201.71" height="14" rx="3" fill="#55dfc6"/>
+<text x="428" y="459" fill="#eef3ff" font-size="15" font-weight="400">0.741</text>
+<text x="30" y="493" fill="#c6d8eb" font-size="15" font-weight="400">GPU indirect</text>
+<rect x="175" y="480" width="245" height="14" rx="3" fill="#23374e"/>
+<rect x="175" y="480" width="219.56" height="14" rx="3" fill="#ffbc67"/>
+<text x="428" y="493" fill="#eef3ff" font-size="15" font-weight="400">0.807</text>
+<text x="30" y="527" fill="#c6d8eb" font-size="15" font-weight="400">GPU multi-draw</text>
+<rect x="175" y="514" width="245" height="14" rx="3" fill="#23374e"/>
+<rect x="175" y="514" width="208.35" height="14" rx="3" fill="#ffbc67"/>
+<text x="428" y="527" fill="#eef3ff" font-size="15" font-weight="400">0.765</text>
+<text x="520" y="355" fill="#eef3ff" font-size="18" font-weight="600">Facing away  /  Frame latency</text>
+<text x="520" y="391" fill="#c6d8eb" font-size="15" font-weight="400">Individual</text>
+<rect x="665" y="378" width="245" height="14" rx="3" fill="#23374e"/>
+<rect x="665" y="378" width="229.73" height="14" rx="3" fill="#99b3d0"/>
+<text x="918" y="391" fill="#eef3ff" font-size="15" font-weight="400">1.172</text>
+<text x="520" y="425" fill="#c6d8eb" font-size="15" font-weight="400">Instanced</text>
+<rect x="665" y="412" width="245" height="14" rx="3" fill="#23374e"/>
+<rect x="665" y="412" width="229.22" height="14" rx="3" fill="#99b3d0"/>
+<text x="918" y="425" fill="#eef3ff" font-size="15" font-weight="400">1.170</text>
+<text x="520" y="459" fill="#c6d8eb" font-size="15" font-weight="400">CPU SoA</text>
+<rect x="665" y="446" width="245" height="14" rx="3" fill="#23374e"/>
+<rect x="665" y="446" width="146.44" height="14" rx="3" fill="#55dfc6"/>
+<text x="918" y="459" fill="#eef3ff" font-size="15" font-weight="400">0.747</text>
+<text x="520" y="493" fill="#c6d8eb" font-size="15" font-weight="400">GPU indirect</text>
+<rect x="665" y="480" width="245" height="14" rx="3" fill="#23374e"/>
+<rect x="665" y="480" width="8.02" height="14" rx="3" fill="#ffbc67"/>
+<text x="918" y="493" fill="#eef3ff" font-size="15" font-weight="400">0.041</text>
+<text x="520" y="527" fill="#c6d8eb" font-size="15" font-weight="400">GPU multi-draw</text>
+<rect x="665" y="514" width="245" height="14" rx="3" fill="#23374e"/>
+<rect x="665" y="514" width="8.47" height="14" rx="3" fill="#ffbc67"/>
+<text x="918" y="527" fill="#eef3ff" font-size="15" font-weight="400">0.043</text>
+</svg>
