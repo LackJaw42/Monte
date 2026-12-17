@@ -26,6 +26,7 @@ public:
     bool beginFrame(std::vector<Light>& lights, std::vector<SceneObject>& objects,
                     const Mesh& cube, Material& material);
     void drawLightMarkers(const std::vector<Light>& lights, const glm::mat4& viewProjection) const;
+    bool instancingEnabled() const { return instancing_; }
     bool wantsMouse() const;
     bool wantsKeyboard() const;
     void render(double frameStart);
@@ -35,6 +36,7 @@ private:
 
     void editObjects(std::vector<SceneObject>& objects, const Mesh& cube, const Material& material);
 
+    bool instancing_ = true;
     int selectedObject_ = 0;
     CubeGrid grid_;
     int selectedLight_ = 0;
@@ -135,8 +137,8 @@ inline void DebugUI::editObjects(std::vector<SceneObject>& objects, const Mesh& 
     if (ImGui::Button("Add cube")) {
         glm::vec3 position{0.0f};
         if (!objects.empty())
-            position = objects[selectedObject_].transform.position + glm::vec3(2.5f, 0, 0);
-        objects.emplace_back(cube, material).transform.position = position;
+            position = objects[selectedObject_].transform.getPosition() + glm::vec3(2.5f, 0, 0);
+        objects.emplace_back(cube, material).transform.setPosition(position);
         selectedObject_ = static_cast<int>(objects.size()) - 1;
     }
     ImGui::SameLine();
@@ -164,14 +166,20 @@ inline void DebugUI::editObjects(std::vector<SceneObject>& objects, const Mesh& 
 
         auto& object = objects[selectedObject_];
         auto& transform = object.transform;
-        ImGui::DragFloat3("Position##cube", glm::value_ptr(transform.position), 0.02f);
-        auto degrees = glm::degrees(transform.rotation);
+        auto position = transform.getPosition();
+        if (ImGui::DragFloat3("Position##cube", glm::value_ptr(position), 0.02f))
+            transform.setPosition(position);
+
+        auto degrees = glm::degrees(transform.getRotation());
         if (ImGui::DragFloat3("Rotation (deg)", glm::value_ptr(degrees), 0.5f)) {
-            transform.rotation = glm::radians(degrees);
+            transform.setRotation(glm::radians(degrees));
             object.autoRotate = false;
         }
-        ImGui::DragFloat3("Scale", glm::value_ptr(transform.scale), 0.01f,
-                          0.01f, 100.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+
+        auto scale = transform.getScale();
+        if (ImGui::DragFloat3("Scale", glm::value_ptr(scale), 0.01f,
+                              0.01f, 100.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp))
+            transform.setScale(scale);
         ImGui::Checkbox("Auto rotate", &object.autoRotate);
     }
 
@@ -210,6 +218,7 @@ inline bool DebugUI::beginFrame(std::vector<Light>& lights, std::vector<SceneObj
     if (ImGui::Begin("Monte", nullptr, ImGuiWindowFlags_NoResize)) {
         ImGui::Text("%.0f FPS    CPU %.2f ms    GPU %.3f ms",
                     ImGui::GetIO().Framerate, cpuMs_, gpuMs_);
+        ImGui::Checkbox("Instanced rendering", &instancing_);
         editObjects(objects, cube, material);
         changed = editLights(lights);
         ImGui::SeparatorText("Shared material");

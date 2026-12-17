@@ -20,6 +20,8 @@ public:
 
     void draw() const;
     void bind() const;
+    GLuint getVao() const{return vao_;}
+    void drawInstanced(GLsizei instanceCount) const;
 
 private:
     GLuint vao_, vbo_;
@@ -53,4 +55,8 @@ inline void Mesh::draw() const {
 
 inline void Mesh::bind() const{
     glBindVertexArray(vao_);
+}
+
+inline void Mesh::drawInstanced(GLsizei instanceCount) const {
+    glDrawArraysInstanced(GL_TRIANGLES, 0, vertexCount_, instanceCount);
 }

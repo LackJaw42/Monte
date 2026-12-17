@@ -9,6 +9,7 @@
 #include "Light.hpp"
 #include "Material.hpp"
 #include "Mesh.hpp"
+#include "RenderBatch.hpp"
 #include "SceneObject.hpp"
 #include "Shader.hpp"
 #include "Texture.hpp"
@@ -82,6 +83,41 @@ static void uploadLights(const Shader& shader, std::span<const Light> lights) {
     }
 }
 
+static void drawIndividual(const Shader& shader, std::span<const SceneObject> objects) {
+    const Mesh* currentMesh = nullptr;
+    const Material* currentMaterial = nullptr;
+    for (const auto& object : objects) {
+        if (object.getMaterial() != currentMaterial) {
+            currentMaterial = object.getMaterial();
+            currentMaterial->bind(shader);
+        }
+        if (object.getMesh() != currentMesh) {
+            currentMesh = object.getMesh();
+            currentMesh->bind();
+        }
+        object.draw(shader);
+    }
+}
+
+static void drawInstanced(const Shader& shader, std::span<const SceneObject> objects,
+                          std::vector<RenderBatch>& batches) {
+    for (auto& batch : batches)
+        batch.clear();
+
+    for (const auto& object : objects) {
+        const auto& mesh = *object.getMesh();
+        const auto& material = *object.getMaterial();
+        auto it = std::find_if(batches.begin(), batches.end(), [&](const RenderBatch& batch) {
+            return batch.matches(mesh, material);
+        });
+        auto& batch = it == batches.end() ? batches.emplace_back(mesh, material) : *it;
+        batch.addModelMatrix(object.transform.modelMatrix());
+    }
+
+    for (auto& batch : batches)
+        batch.draw(shader);
+}
+
 static void render(GLFWwindow* window) {
     Shader shader(MONTE_ROOT "/shaders/basic.vert", MONTE_ROOT "/shaders/basic.frag");
     Material crateMaterial{
@@ -90,6 +126,7 @@ static void render(GLFWwindow* window) {
     };
     Mesh cube(cubeVertices());
     auto objects = CubeGrid{}.create(cube, crateMaterial);
+    std::vector<RenderBatch> batches;
 
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);
@@ -170,24 +207,16 @@ static void render(GLFWwindow* window) {
         shader.setUniform(1, view);
         shader.setUniform(2, projection);
 
-        const Mesh*     currentMesh {nullptr};
-        const Material* currentMaterial {nullptr};
-
         for (auto& object : objects) {
-            if(object.getMaterial() != currentMaterial){
-                object.bind(shader);
-                currentMaterial = object.getMaterial();
-            }
-
-            if(object.getMesh() != currentMesh){
-                object.getMesh()->bind();
-                currentMesh = object.getMesh();
-            }
-
             if (object.autoRotate)
                 object.transform.rotate({0.0f, 0.5f, 0.0f}, deltaTime);
-            object.draw(shader);
         }
+
+        shader.setUniform(103, ui.instancingEnabled());
+        if (ui.instancingEnabled())
+            drawInstanced(shader, objects, batches);
+        else
+            drawIndividual(shader, objects);
 
         ui.drawLightMarkers(lights, projection * view);
         ui.render(frameStart);

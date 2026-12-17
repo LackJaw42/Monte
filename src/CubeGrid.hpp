@@ -15,7 +15,7 @@ struct CubeGrid {
         for (int row = 0; row < rows; ++row) {
             for (int col = 0; col < columns; ++col) {
                 const float x = (col - (columns - 1) * 0.5f) * spacing;
-                objects.emplace_back(cube, material).transform.position = {x, 0, -row * spacing};
+                objects.emplace_back(cube, material).transform.setPosition({x, 0, -row * spacing});
             }
         }
         return objects;
