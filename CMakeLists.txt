@@ -1,12 +1,16 @@
 cmake_minimum_required(VERSION 3.24)
 project(Monte VERSION 1.0.0 LANGUAGES C CXX)
 
-find_package(glfw3 REQUIRED)
-find_package(glm REQUIRED)
-find_package(assimp REQUIRED)
-find_path(STB_INCLUDE_DIR stb_image.h PATH_SUFFIXES stb REQUIRED)
-
 include(FetchContent)
+if(WIN32)
+    include(cmake/WindowsDependencies.cmake)
+else()
+    find_package(glfw3 REQUIRED)
+    find_package(glm REQUIRED)
+    find_package(assimp REQUIRED)
+    find_path(STB_INCLUDE_DIR stb_image.h PATH_SUFFIXES stb REQUIRED)
+endif()
+
 FetchContent_Declare(glad
     URL https://codeload.github.com/Dav1dde/glad/tar.gz/refs/tags/v2.0.8
     URL_HASH SHA256=44f06f9195427c7017f5028d0894f57eb216b0a8f7c4eda7ce883732aeb2d0fc
@@ -36,3 +40,10 @@ target_compile_features(monte PRIVATE cxx_std_20)
 target_include_directories(monte SYSTEM PRIVATE ${STB_INCLUDE_DIR})
 target_link_libraries(monte PRIVATE assimp::assimp imgui glfw glm::glm glad_gl_core_46)
 target_compile_definitions(monte PRIVATE GLFW_INCLUDE_NONE MONTE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")
+if(WIN32)
+    target_compile_definitions(monte PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+endif()
+if(MINGW)
+    # Keep the MinGW runtime DLLs out of the launch requirements.
+    target_link_options(monte PRIVATE -static)
+endif()
