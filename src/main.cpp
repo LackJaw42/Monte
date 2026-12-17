@@ -1,0 +1,202 @@
+// Compile stb_image's implementation in exactly one translation unit.
+#define STB_IMAGE_IMPLEMENTATION
+#include <stb_image.h>
+#undef STB_IMAGE_IMPLEMENTATION
+
+#include "Camera.hpp"
+#include "DebugUI.hpp"
+#include "Light.hpp"
+#include "Material.hpp"
+#include "Mesh.hpp"
+#include "SceneObject.hpp"
+#include "Shader.hpp"
+#include "Texture.hpp"
+
+#include <GLFW/glfw3.h>
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+#include <span>
+#include <string>
+#include <vector>
+
+static std::vector<Mesh::Vertex> cubeVertices() {
+    std::vector<Mesh::Vertex> vertices;
+    // Each face has its own normal and covers the full texture.
+    auto face = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d) {
+        const auto normal = glm::normalize(glm::cross(b - a, c - a));
+        vertices.insert(vertices.end(), {
+            {a, normal, {0, 0}}, {b, normal, {1, 0}}, {c, normal, {1, 1}},
+            {a, normal, {0, 0}}, {c, normal, {1, 1}}, {d, normal, {0, 1}}
+        });
+    };
+
+    face({-1,-1, 1}, { 1,-1, 1}, { 1, 1, 1}, {-1, 1, 1}); // front
+    face({ 1,-1,-1}, {-1,-1,-1}, {-1, 1,-1}, { 1, 1,-1}); // back
+    face({ 1,-1, 1}, { 1,-1,-1}, { 1, 1,-1}, { 1, 1, 1}); // right
+    face({-1,-1,-1}, {-1,-1, 1}, {-1, 1, 1}, {-1, 1,-1}); // left
+    face({-1, 1, 1}, { 1, 1, 1}, { 1, 1,-1}, {-1, 1,-1}); // top
+    face({-1,-1,-1}, { 1,-1,-1}, { 1,-1, 1}, {-1,-1, 1}); // bottom
+    return vertices;
+}
+
+static void uploadLights(const Shader& shader, std::span<const Light> lights) {
+    if (lights.size() > maxLights)
+        throw std::runtime_error("Too many lights for basic.frag");
+
+    shader.setInt("lightCount", static_cast<int>(lights.size()));
+    for (size_t i = 0; i < lights.size(); ++i) {
+        const Light& light = lights[i];
+        const std::string prefix = "lights[" + std::to_string(i) + "].";
+        shader.setInt((prefix + "type").c_str(), static_cast<int>(light.type));
+        shader.setVec3((prefix + "color").c_str(), light.color * light.intensity);
+
+        if (light.type != LightType::Directional)
+            shader.setVec3((prefix + "position").c_str(), light.position);
+        if (light.type != LightType::Point) {
+            if (glm::length(light.direction) == 0.0f)
+                throw std::runtime_error("Light direction cannot be zero");
+            shader.setVec3((prefix + "direction").c_str(), glm::normalize(light.direction));
+        }
+        if (light.type == LightType::Spot) {
+            if (light.innerAngle < 0 || light.innerAngle >= light.outerAngle || light.outerAngle > 90)
+                throw std::runtime_error("Spotlight requires 0 <= inner angle < outer angle <= 90");
+            shader.setFloat((prefix + "innerCos").c_str(), std::cos(glm::radians(light.innerAngle)));
+            shader.setFloat((prefix + "outerCos").c_str(), std::cos(glm::radians(light.outerAngle)));
+        }
+    }
+}
+
+static void render(GLFWwindow* window) {
+    Shader shader(MONTE_ROOT "/shaders/basic.vert", MONTE_ROOT "/shaders/basic.frag");
+    Material crateMaterial{
+        .diffuse = Texture(MONTE_ROOT "/assets/container2.png"),
+        .specular = Texture(MONTE_ROOT "/assets/container2_specular.png", Texture::ColorSpace::Linear),
+    };
+    Mesh cube(cubeVertices());
+    SceneObject crate(cube, crateMaterial);
+
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    glEnable(GL_FRAMEBUFFER_SRGB);
+    glClearColor(0.012f, 0.018f, 0.03f, 1.0f);
+
+    Camera camera({3.0f, 2.3f, 4.5f}, glm::vec3(0));
+    DebugUI ui(window);
+    std::vector<Light> lights = {
+        {.type = LightType::Directional, .intensity = 0.45f, .direction = {-1, -2, -1}},
+        {.type = LightType::Point, .color = {1.0f, 0.48f, 0.22f},
+         .intensity = 1.4f, .position = {-2, 1, 2}},
+        {.type = LightType::Point, .color = {0.2f, 0.5f, 1.0f},
+         .intensity = 1.5f, .position = {3, 0, -1}},
+        {.type = LightType::Spot, .position = {0, 1, 4}, .direction = {0, -1, -3},
+         .innerAngle = 7.0f, .outerAngle = 14.0f},
+    };
+    shader.use();
+    uploadLights(shader, lights);
+
+    double lastTime = glfwGetTime();
+    double lastX = 0, lastY = 0;
+    bool looking = false;
+    while (!glfwWindowShouldClose(window)) {
+        const double frameStart = glfwGetTime();
+        glfwPollEvents();
+        if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS)
+            break;
+
+        const double now = glfwGetTime();
+        const float deltaTime = static_cast<float>(std::min(now - lastTime, 0.1));
+        lastTime = now;
+
+        int width, height;
+        glfwGetFramebufferSize(window, &width, &height);
+        if (width == 0 || height == 0) {
+            glfwWaitEvents();
+            continue;
+        }
+
+        if (ui.beginFrame(lights, crateMaterial))
+            uploadLights(shader, lights);
+
+        const bool rightHeld = (looking || !ui.wantsMouse())
+                            && glfwGetWindowAttrib(window, GLFW_FOCUSED)
+                            && glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS;
+        if (rightHeld != looking) {
+            looking = rightHeld;
+            glfwSetInputMode(window, GLFW_CURSOR, looking ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+            // Reset the reference point so grabbing the cursor never rotates the camera.
+            glfwGetCursorPos(window, &lastX, &lastY);
+        }
+        if (looking) {
+            double x, y;
+            glfwGetCursorPos(window, &x, &y);
+            camera.rotate(static_cast<float>(x - lastX), static_cast<float>(y - lastY));
+            lastX = x;
+            lastY = y;
+        }
+
+        if (!ui.wantsKeyboard()) {
+            auto key = [window](int code) {
+                return glfwGetKey(window, code) == GLFW_PRESS ? 1.0f : 0.0f;
+            };
+            camera.move({key(GLFW_KEY_D) - key(GLFW_KEY_A),
+                         key(GLFW_KEY_E) - key(GLFW_KEY_Q),
+                         key(GLFW_KEY_W) - key(GLFW_KEY_S)}, deltaTime);
+        }
+
+        glViewport(0, 0, width, height);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+        const float aspect = static_cast<float>(width) / height;
+        shader.setVec3("cameraPosition", camera.position());
+        const auto view = camera.view();
+        const auto projection = glm::perspective(glm::radians(45.0f), aspect, 0.1f, 100.0f);
+        shader.setMat4("view", view);
+        shader.setMat4("projection", projection);
+
+        crate.transform.rotate({0.0f, 0.5f, 0.0f}, deltaTime);
+        crate.draw(shader);
+
+        ui.drawLightMarkers(lights, projection * view);
+        ui.render(frameStart);
+        glfwSwapBuffers(window);
+    }
+}
+
+static void run() {
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
+    glfwWindowHint(GLFW_SRGB_CAPABLE, GLFW_TRUE);
+    std::unique_ptr<GLFWwindow, decltype(&glfwDestroyWindow)> window(
+        glfwCreateWindow(1280, 720, "Monte", nullptr, nullptr), glfwDestroyWindow);
+    if (!window)
+        throw std::runtime_error("Failed to create OpenGL 4.6 window");
+
+    glfwMakeContextCurrent(window.get());
+    if (!gladLoadGL(glfwGetProcAddress))
+        throw std::runtime_error("Failed to load OpenGL");
+    glfwSwapInterval(1);
+    render(window.get());
+}
+
+int main() {
+    glfwSetErrorCallback([](int, const char* message) { std::cerr << message << '\n'; });
+    if (!glfwInit())
+        return 1;
+
+    try {
+        run();
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        glfwTerminate();
+        return 1;
+    }
+    glfwTerminate();
+}
